@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Golden Hour Poker – Check a shuffle</title>
+<meta name="description" content="Check any Golden Hour Poker deal yourself: recompute the fingerprint from the key and rebuild the deck.">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<style>
+  label { display: block; color: var(--text); font-weight: 600; font-size: 14px; margin: 18px 0 6px; }
+  input { width: 100%; background: var(--card2); border: 1px solid var(--line); border-radius: 14px; color: var(--text);
+    font: 500 15px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 12px 14px; }
+  input:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
+  button.btn { border: 0; cursor: pointer; font-family: inherit; }
+  .fp { font: 500 15px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .5px; word-break: break-all; line-height: 1.7; margin: 6px 0; }
+  .fp span { color: var(--muted); transition: color .15s; }
+  .fp span.ok { color: #3FD69A; } .fp span.bad { color: #FF6B6B; }
+  .result { border-radius: 16px; padding: 14px 16px; margin: 16px 0 4px; font-weight: 600; color: var(--text); }
+  .result.ok { background: rgba(63,214,154,.1); } .result.bad { background: rgba(255,107,107,.1); }
+  .deck { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+  .c { width: 40px; height: 54px; border-radius: 7px; background: #F4F1EA; color: #16161B; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; font: 700 14px/1.05 -apple-system, sans-serif; }
+  .c.red { color: #D23B3B; }
+  .title { display: flex; align-items: center; gap: 12px; }
+  .info { flex: none; width: 40px; height: 40px; border-radius: 999px; border: 1px solid var(--line); background: var(--card);
+    color: var(--gold); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+  .info:hover { background: var(--card2); }
+  .info:focus-visible, .close:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  dialog { width: min(560px, calc(100% - 32px)); max-height: calc(100% - 48px); overflow: auto; background: var(--card);
+    color: var(--text2); border: 1px solid var(--line); border-radius: 22px; padding: 8px 24px 24px; line-height: 1.6;
+    box-shadow: 0 24px 80px rgba(0,0,0,.6); }
+  dialog::backdrop { background: rgba(0,0,0,.6); backdrop-filter: blur(4px); }
+  dialog[open] { animation: pop .22s cubic-bezier(.2,.8,.2,1); }
+  @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+  @media (prefers-reduced-motion: reduce) { dialog[open] { animation: none; } }
+  .close { position: sticky; top: 8px; float: right; margin: 8px -8px 0 0; border: 1px solid var(--line); background: var(--card2);
+    color: var(--text); font: 600 14px inherit; font-family: inherit; padding: 8px 14px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+  ol { padding-left: 20px; } code { color: var(--text); font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="index.html"><img src="icon.png" alt=""><span>Golden Hour Poker</span></a>
+    <div class="lang"><button data-set="en" onclick="setLang('en')">EN</button><button data-set="uk" onclick="setLang('uk')">UK</button></div>
+  </header>
+
+  <div class="title">
+    <h1 data-lang="en">Check a shuffle yourself</h1>
+    <h1 data-lang="uk" hidden>Перевірте тасування самі</h1>
+    <button class="info" id="infoBtn" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 10.5v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="7.4" r="1.25" fill="currentColor"/></svg>
+      <span class="sr" data-lang="en">How it works</span><span class="sr" data-lang="uk" hidden>Як це працює</span>
+    </button>
+  </div>
+  <p class="meta" data-lang="en">Everything runs in your browser. Nothing is sent anywhere.</p>
+  <p class="meta" data-lang="uk" hidden>Усе рахується у вашому браузері. Нічого нікуди не надсилається.</p>
+
+  <div class="card">
+    <label for="key"><span data-lang="en">Key (shown after the hand)</span><span data-lang="uk" hidden>Ключ (показується після роздачі)</span></label>
+    <input id="key" inputmode="numeric" autocomplete="off" spellcheck="false">
+    <label for="fp"><span data-lang="en">Fingerprint (shown before the deal)</span><span data-lang="uk" hidden>Відбиток (показується до роздачі)</span></label>
+    <input id="fp" autocomplete="off" spellcheck="false">
+    <button class="btn" id="go"><span data-lang="en">Check</span><span data-lang="uk" hidden>Перевірити</span></button>
+    <div id="out"></div>
+  </div>
+
+  <dialog id="how" aria-labelledby="howTitle">
+    <button class="close" id="howClose"><span data-lang="en">Close</span><span data-lang="uk" hidden>Закрити</span></button>
+  <div data-lang="en">
+    <h2 id="howTitle">How it works</h2>
+    <p>Before the first card the app shows a <b>fingerprint</b> of the shuffle. After the hand it shows the <b>key</b> that made the shuffle. The same key always gives the same fingerprint and the same deck, and nobody can find a key for a given fingerprint – so the deck couldn't be changed during the hand.</p>
+    <h2>The exact recipe</h2>
+    <ol>
+      <li>Fingerprint = SHA-256 of the key written as a decimal number, in lowercase hex.</li>
+      <li>Start from the ordered deck: clubs, diamonds, hearts, spades; 2 to Ace in each.</li>
+      <li>Random numbers come from SplitMix64 started with the key.</li>
+      <li>For i = 51 down to 1: j = next number mod (i + 1); swap cards i and j.</li>
+      <li>Cards are dealt from the top.</li>
+    </ol>
+  </div>
+  <div data-lang="uk" hidden>
+    <h2>Як це працює</h2>
+    <p>До першої карти застосунок показує <b>відбиток</b> тасування. Після роздачі він показує <b>ключ</b>, яким колоду перетасували. Той самий ключ завжди дає той самий відбиток і ту саму колоду, а підібрати ключ під відбиток неможливо – тож колоду не можна було змінити під час роздачі.</p>
+    <h2>Точний рецепт</h2>
+    <ol>
+      <li>Відбиток = SHA-256 від ключа, записаного десятковим числом, у малих hex-символах.</li>
+      <li>Починаємо з упорядкованої колоди: трефи, бубни, черви, піки; у кожній масті від 2 до туза.</li>
+      <li>Випадкові числа дає SplitMix64, запущений з ключем.</li>
+      <li>Для i від 51 до 1: j = наступне число mod (i + 1); міняємо місцями карти i та j.</li>
+      <li>Карти роздаються зверху.</li>
+    </ol>
+  </div>
+
+  </dialog>
+
+  <p class="foot"><a href="index.html">Golden Hour Poker</a> · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a></p>
+</div>
+<script src="lang.js"></script>
+<script>
+const M = (1n << 64n) - 1n;
+function splitmix(seed) {
+  let s = seed;
+  return () => {
+    s = (s + 0x9E3779B97F4A7C15n) & M;
+    let z = s;
+    z = ((z ^ (z >> 30n)) * 0xBF58476D1CE4E5B9n) & M;
+    z = ((z ^ (z >> 27n)) * 0x94D049BB133111EBn) & M;
+    return z ^ (z >> 31n);
+  };
+}
+function deck(seed) {
+  const suits = ['♣', '♦', '♥', '♠'], ranks = ['2','3','4','5','6','7','8','9','10','J','Q','K','A'];
+  const d = []; for (const s of suits) for (const r of ranks) d.push({ r, s });
+  const next = splitmix(seed);
+  for (let i = d.length - 1; i > 0; i--) { const j = Number(next() % BigInt(i + 1)); [d[i], d[j]] = [d[j], d[i]]; }
+  return d;
+}
+async function sha256(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+const uk = () => document.documentElement.lang === 'uk';
+const t = (en, ukText) => uk() ? ukText : en;
+async function check() {
+  const out = document.getElementById('out');
+  const keyText = document.getElementById('key').value.trim();
+  const fp = document.getElementById('fp').value.trim().toLowerCase();
+  let key;
+  try { key = BigInt(keyText); if (key < 0n || key > M) throw 0; } catch (e) {
+    out.innerHTML = `<div class="result bad">${t('The key must be a whole number from the app.', 'Ключ має бути цілим числом із застосунку.')}</div>`; return;
+  }
+  const got = await sha256(key.toString());
+  const row = document.createElement('div'); row.className = 'fp';
+  out.innerHTML = `<label>${t('Fingerprint recomputed from the key', 'Відбиток, перерахований із ключа')}</label>`;
+  out.appendChild(row);
+  const spans = [...got].map(ch => { const s = document.createElement('span'); s.textContent = ch; row.appendChild(s); return s; });
+  for (let i = 0; i < spans.length; i++) {
+    await new Promise(r => setTimeout(r, 18));
+    spans[i].className = fp ? (got[i] === fp[i] ? 'ok' : 'bad') : 'ok';
+  }
+  const res = document.createElement('div');
+  if (!fp) { res.className = 'result'; res.textContent = t('Paste the fingerprint too to compare.', 'Вставте також відбиток, щоб порівняти.'); }
+  else if (got === fp) { res.className = 'result ok'; res.textContent = t('All 64 characters match – the deck was fixed before the deal.', 'Усі 64 символи збігаються – колоду зафіксовано до роздачі.'); }
+  else { res.className = 'result bad'; res.textContent = t("The fingerprints don't match.", 'Відбитки не збігаються.'); }
+  out.appendChild(res);
+  const lab = document.createElement('label'); lab.textContent = t('Deck rebuilt from the key (top first)', 'Колода, зібрана з ключа (зверху вниз)'); out.appendChild(lab);
+  const dk = document.createElement('div'); dk.className = 'deck';
+  for (const c of deck(key)) {
+    const el = document.createElement('div'); el.className = 'c' + (c.s === '♦' || c.s === '♥' ? ' red' : '');
+    el.innerHTML = `${c.r}<br>${c.s}`; dk.appendChild(el);
+  }
+  out.appendChild(dk);
+}
+const q = new URLSearchParams(location.search);
+document.getElementById('key').value = q.get('key') || '';
+document.getElementById('fp').value = q.get('fp') || '';
+document.getElementById('go').addEventListener('click', check);
+const how = document.getElementById('how');
+document.getElementById('infoBtn').addEventListener('click', () => how.showModal());
+document.getElementById('howClose').addEventListener('click', () => how.close());
+how.addEventListener('click', e => {   // a tap on the dimmed area outside the card closes it
+  const r = how.getBoundingClientRect();
+  if (e.target === how && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) how.close();
+});
+if (q.get('key')) check();
+</script>
+</body>
+</html>
